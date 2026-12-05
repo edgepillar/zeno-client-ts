@@ -19,7 +19,7 @@ import {
 
 // Asset ids are implemented by go-zenon, so the znn SDK owns them. The
 // conformance vectors still check that implementation.
-const { assetIdFromZts, ztsFromAssetId } = settlement;
+const { assetIdFromZts, ztsFromAssetId, decodeBatchCommitment, SettlementBatchCommitmentError } = settlement;
 
 interface Vector {
     id: string;
@@ -32,13 +32,6 @@ const vectors: Vector[] = JSON.parse(source).vectors;
 
 const bytes = (hexString: string) => Uint8Array.from(Buffer.from(hexString, "hex"));
 const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
-
-const NO_COMMITMENT_READER =
-    "no TypeScript client reads a BatchCommitment, and its decoder belongs in znn-typescript-sdk";
-const SKIPPED = new Map<string, string>([
-    ["CV-COMMIT-1", NO_COMMITMENT_READER],
-    ["CV-COMMIT-2", NO_COMMITMENT_READER],
-]);
 
 // settlement.outboxProofRoot is the SDK's SPEC §27.3 MerkleProof fold. The
 // SDK owns it because go-zenon verifies relay proofs with it.
@@ -64,6 +57,20 @@ const rejectsAll = (v: Vector, decode: (data: Uint8Array) => unknown) => {
 };
 
 const CHECKS = new Map<string, (v: Vector) => void>([
+    ["BatchCommitment", (v) => {
+        if (v.expect === "accept") {
+            const decoded = decodeBatchCommitment(bytes(v.encoded_hex));
+            expect(decoded.domainId).to.equal(v.fields.domain_id);
+            expect(decoded.batchId).to.equal(BigInt(v.fields.batch_id));
+            expect(hex(decoded.executorId.getBytes())).to.equal(v.fields.executor_id_hex);
+            expect(decoded.proofData).to.have.length(0);
+            expect(() => decodeBatchCommitment(bytes(v.trailing_bytes_hex)))
+                .to.throw(SettlementBatchCommitmentError, "trailing bytes");
+        } else if (v.expect === "reject") {
+            expect(() => decodeBatchCommitment(bytes(v.encoded_hex)))
+                .to.throw(SettlementBatchCommitmentError, "proof data must be empty");
+        } else noCheck(v);
+    }],
     ["ContractMetadata", (v) => {
         if (v.expect === "accept") {
             const decoded = decodeMetadata(bytes(v.encoded_hex));
@@ -153,18 +160,13 @@ describe("serialization-conformance-v1", () => {
         expect(createHash("sha256").update(source).digest("hex")).to.equal(SOURCE_SHA256);
     });
 
-    it("skips exactly the vectors no check handles", () => {
+    it("handles every published vector", () => {
         const unhandled = vectors.filter((v) => !CHECKS.has(v.structure)).map((v) => v.id);
-        expect(unhandled.sort()).to.deep.equal([...SKIPPED.keys()].sort());
+        expect(unhandled).to.deep.equal([]);
     });
 
     for (const v of vectors) {
         const title = `${v.id} (${v.structure}, ${v.expect})`;
-        const reason = SKIPPED.get(v.id);
-        if (reason) {
-            it.skip(`${title}: ${reason}`);
-            continue;
-        }
         it(title, () => {
             const check = CHECKS.get(v.structure);
             if (!check) throw new Error(`no check for structure ${v.structure}`);

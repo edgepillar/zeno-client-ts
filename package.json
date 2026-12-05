@@ -53,6 +53,6 @@
     "typescript": "^5.4.5",
     "typescript-eslint": "^8.32.0",
     "ws": "^8.18.0",
-    "znn-typescript-sdk": "github:digitalSloth/znn-typescript-sdk#75cd2565bd388c1df6b441bfcc1670e8da483c77"
+    "znn-typescript-sdk": "github:edgepillar/znn-typescript-sdk#63a449cb7f13c6fbcdc82d20ba12b7c688247c1b"
   }
 }
